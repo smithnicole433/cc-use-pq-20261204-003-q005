@@ -1,5 +1,6 @@
 import { trust, withdrawal } from './security.mjs';
 import { coverage, deliveryHistory, rollout } from './reconciliation.mjs';
+import { volumes } from './volumes.mjs';
 import { catalogEntry, releaseById } from '../distribution/catalog.mjs';
 import { findReceipt, laneFor, readiness } from '../distribution/receipts.mjs';
 import {
@@ -82,8 +83,9 @@ export function cases(state, query) {
   };
 }
 
-const views = { station, release, fleet, receipt, case: caseDetails, cases, coverage, rollout, trust, withdrawal,
-  'delivery-history': deliveryHistory,
+const views = {
+  station, release, fleet, receipt, case: caseDetails, cases, coverage, rollout, trust, withdrawal,
+  'delivery-history': deliveryHistory, volumes, 'volume-delivery': volumes,
 };
 
 export function readState(state, kind, query, at) {

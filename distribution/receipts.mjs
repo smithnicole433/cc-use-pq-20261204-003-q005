@@ -1,6 +1,7 @@
 import { authenticate, keyAt, siteChannel } from '../domain/roster.mjs';
 import { compareInventory } from '../domain/protocol.mjs';
 import { activeRelease, releaseState, targetedRelease } from './catalog.mjs';
+import { decideSetSignoff, decideVolume, volumeOf, volumeSummary } from './volumes.mjs';
 import { day, hash, own, requireThat, scopeKey } from '../domain/values.mjs';
 
 const receiveDelay = 14 * day;
@@ -56,22 +57,31 @@ function decide(state, lane, current) {
   return { status: 'confirmed', digest: release.digest };
 }
 
+function decideFrame(state, lane, frame, received) {
+  const release = targetedRelease(state, frame.body.release, lane.site, lane.channel);
+  if (frame.kind === 'volume-receipt') return decideVolume(state, release, frame);
+  if (frame.kind === 'set-signoff') return decideSetSignoff(state, release, lane, frame, received);
+  return decide(state, lane, frame);
+}
+
 function apply(state, lane, frame, received) {
-  const outcome = decide(state, lane, frame);
+  const outcome = decideFrame(state, lane, frame, received);
   frame.appliedAt = received;
   frame.outcome = outcome;
   lane.through = frame.body.sequence;
   lane.latest = {
     sequence: frame.body.sequence, observed: frame.observed, key: frame.key,
-    status: outcome.status, release: frame.body.release, action: frame.body.state,
+    kind: frame.kind, status: outcome.status, release: frame.body.release,
+    action: frame.body.state ?? frame.kind,
   };
   return { sequence: lane.through, ...outcome };
 }
 
-export function acceptReceipt(state, material, received) {
+export function acceptLaneEvidence(state, material, received) {
   const body = material.body;
   siteChannel(state, body.site, body.channel);
-  targetedRelease(state, body.release, body.site, body.channel);
+  const release = targetedRelease(state, body.release, body.site, body.channel);
+  if (material.kind === 'volume-receipt') volumeOf(release, body.volume);
   const lane = laneFor(state, body.site, body.channel);
   const digest = hash(material.original);
   const former = frameAt(lane, body.sequence);
@@ -83,7 +93,10 @@ export function acceptReceipt(state, material, received) {
   requireThat(body.sequence > lane.through && body.sequence <= lane.through + allowedAhead,
     'sequence_window', '回执超过待补录窗口');
   checkOrder(lane, body.sequence, material.time);
-  const frame = { body, observed: material.time, received, key: signer.id, digest, appliedAt: null, outcome: null };
+  const frame = {
+    kind: material.kind, body, observed: material.time, received, key: signer.id,
+    digest, appliedAt: null, outcome: null,
+  };
   lane.frames[body.sequence] = frame;
   lane.highest = Math.max(lane.highest, body.sequence);
   state.lanes[scopeKey(body.site, body.channel)] = lane;
@@ -97,6 +110,10 @@ export function acceptReceipt(state, material, received) {
     through: lane.through, applied,
   };
 }
+
+// The historical entry point accepts every station lane evidence kind:
+// whole-set receipts, per-volume receipts and set sign-offs.
+export const acceptReceipt = acceptLaneEvidence;
 
 export function missingRanges(lane) {
   const ranges = [];
@@ -129,6 +146,7 @@ export function readiness(state, site, channel, at) {
     site, channel, status, expected: publication?.release ?? null, publicationStatus,
     through: lane.through, highest: lane.highest, last,
     missing: missingRanges(lane),
+    volumes: volumeSummary(publication, lane),
   };
 }
 

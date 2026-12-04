@@ -2,7 +2,7 @@ import { authenticate } from '../domain/roster.mjs';
 import { findReceipt, readiness } from './receipts.mjs';
 import { day, own, requireThat, scopeKey } from '../domain/values.mjs';
 
-const deviations = ['inventory_mismatch', 'release_unavailable', 'removal_unmatched'];
+const deviations = ['inventory_mismatch', 'release_unavailable', 'removal_unmatched', 'volume_mismatch'];
 const signingDelay = 2 * day;
 
 export function openCase(state, material, received) {

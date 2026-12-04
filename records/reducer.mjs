@@ -8,7 +8,8 @@ import { instant, requireThat, shape } from '../domain/values.mjs';
 
 const operations = {
   proposal: propose, approval: approve, suspension: suspend, revocation: revoke,
-  receipt: acceptReceipt, 'case-open': openCase, 'case-close': closeCase,
+  receipt: acceptReceipt, 'volume-receipt': acceptReceipt, 'set-signoff': acceptReceipt,
+  'case-open': openCase, 'case-close': closeCase,
 };
 
 export function reduce(state, operation, receivedText) {

@@ -115,7 +115,8 @@ export function catalogEntry(state, release, at) {
   else status = releaseState(state, release, at);
   return {
     id: release.release, channel: release.channel, title: release.title, version: release.version,
-    digest: release.digest, sites: release.sites, files: release.files, status,
+    digest: release.digest, sites: release.sites, files: release.files,
+    volumes: release.volumes ?? null, status,
     proposedAt: release.proposedAt, expires: release.expires, approval, suspension: release.suspension,
   };
 }

@@ -5,7 +5,10 @@ import {
   compare, id, instant, integer, own, requireThat, shape,
 } from '../domain/values.mjs';
 
-const exceptions = new Set(['inventory_mismatch', 'removal_unmatched', 'release_unavailable']);
+const exceptions = new Set([
+  'inventory_mismatch', 'removal_unmatched', 'release_unavailable',
+  'volume_mismatch', 'volume_unavailable', 'set_incomplete', 'set_unavailable',
+]);
 
 function rollup(record, group, answer) {
   const holder = record.get(group) ?? {
@@ -18,7 +21,10 @@ function rollup(record, group, answer) {
 function receiptClass(frame) {
   if (!frame.outcome) return 'pending';
   if (exceptions.has(frame.outcome.status)) return 'discrepant';
-  return frame.outcome.status === 'confirmed' ? 'installed' : 'removed';
+  if (frame.outcome.status === 'confirmed' || frame.outcome.status === 'volume_confirmed') {
+    return 'installed';
+  }
+  return frame.outcome.status === 'removed' ? 'removed' : frame.outcome.status;
 }
 
 function extend(ranges, sequence) {
@@ -139,7 +145,8 @@ export function deliveryHistory(state, query, at) {
     'receipt_target', '此课件没有发往这个站点及渠道');
   const result = query.result;
   const options = ['confirmed', 'removed', 'inventory_mismatch', 'removal_unmatched',
-    'release_unavailable', 'awaiting_prior_receipt'];
+    'release_unavailable', 'awaiting_prior_receipt', 'volume_confirmed', 'volume_mismatch',
+    'volume_unavailable', 'set_incomplete', 'set_unavailable'];
   requireThat(result === undefined || options.includes(result), 'bad_choice', '未知回执结果');
   const after = integer(query.after ?? 0, 0, Number.MAX_SAFE_INTEGER - 1, '历史起始序号');
   const limit = integer(query.limit ?? 30, 1, 100, '历史条目上限');

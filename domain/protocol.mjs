@@ -2,7 +2,10 @@ import {
   choice, compare, digest, hash, id, instant, integer, list, requireThat, shape, text,
 } from './values.mjs';
 
-const kinds = ['proposal', 'approval', 'suspension', 'revocation', 'receipt', 'case-open', 'case-close'];
+const kinds = [
+  'proposal', 'approval', 'suspension', 'revocation', 'receipt',
+  'volume-receipt', 'set-signoff', 'case-open', 'case-close',
+];
 
 export function fileName(value, label) {
   requireThat(typeof value === 'string' && value.length <= 160 &&
@@ -36,14 +39,47 @@ export function inventory(raw, minimum = 1) {
   return sorted;
 }
 
+function volumeEntry(raw, label) {
+  shape(raw, label, ['id', 'files'], ['title']);
+  return {
+    id: id(raw.id, label + '.id'),
+    title: raw.title === undefined ? id(raw.id, label + '.title') : text(raw.title, label + '.title', 120),
+    files: inventory(raw.files, 1),
+  };
+}
+
 function proposal(raw) {
-  shape(raw, '编审稿', ['release', 'channel', 'version', 'title', 'sites', 'files', 'expires']);
+  shape(raw, '编审稿', ['release', 'channel', 'version', 'title', 'sites', 'files', 'expires'], ['volumes']);
+  const files = inventory(raw.files);
+  const volumes = raw.volumes === undefined
+    ? undefined
+    : list(raw.volumes, 1, 50, '分卷清单', volumeEntry, (volume) => volume.id);
+  if (volumes) {
+    // The volumes are a strict partition of the approved complete set: every
+    // declared file belongs to exactly one volume with identical measurements.
+    const members = new Map();
+    for (const volume of volumes) {
+      for (const file of volume.files) {
+        requireThat(!members.has(file.path), 'duplicate_volume_file',
+          '同一文件不能分属多个卷：' + file.path);
+        members.set(file.path, file);
+      }
+    }
+    requireThat(members.size === files.length, 'volume_partition',
+      '分卷文件集合须与整套 files 清单完全一致');
+    for (const file of files) {
+      const member = members.get(file.path);
+      requireThat(member && member.bytes === file.bytes && member.sha256 === file.sha256,
+        'volume_partition', '分卷文件须与整套清单的路径、长度和摘要一致：' + file.path);
+    }
+  }
   return {
     release: id(raw.release, '稿号'), channel: id(raw.channel, '渠道'),
     version: integer(raw.version, 1, 1_000_000, '发布版本'),
     title: text(raw.title, '课件名称'),
     sites: list(raw.sites, 1, 100, '目标站点', id, (entry) => entry).sort(compare),
-    files: inventory(raw.files), expires: instant(raw.expires, '稿件截止'),
+    files, expires: instant(raw.expires, '稿件截止'),
+    ...(volumes ? { volumes } : {}),
   };
 }
 
@@ -79,6 +115,26 @@ function receipt(raw) {
   };
 }
 
+function volumeReceipt(raw) {
+  shape(raw, '分卷回执', ['site', 'channel', 'sequence', 'release', 'volume', 'files']);
+  return {
+    site: id(raw.site, '站点'), channel: id(raw.channel, '渠道'),
+    sequence: integer(raw.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '连续序号'),
+    release: id(raw.release, '稿号'), volume: id(raw.volume, '卷号'),
+    files: inventory(raw.files, 0),
+  };
+}
+
+function setSignoff(raw) {
+  shape(raw, '整套签收', ['site', 'channel', 'sequence', 'release'], ['note']);
+  return {
+    site: id(raw.site, '站点'), channel: id(raw.channel, '渠道'),
+    sequence: integer(raw.sequence, 1, Number.MAX_SAFE_INTEGER - 1, '连续序号'),
+    release: id(raw.release, '稿号'),
+    ...(raw.note === undefined ? {} : { note: text(raw.note, '签收备注') }),
+  };
+}
+
 function caseOpen(raw) {
   shape(raw, '异常立案', ['case', 'site', 'channel', 'sequence', 'note']);
   return {
@@ -98,7 +154,9 @@ function caseClose(raw) {
 }
 
 const decoders = {
-  proposal, approval, suspension, revocation, receipt, 'case-open': caseOpen, 'case-close': caseClose,
+  proposal, approval, suspension, revocation, receipt,
+  'volume-receipt': volumeReceipt, 'set-signoff': setSignoff,
+  'case-open': caseOpen, 'case-close': caseClose,
 };
 
 export function envelope(raw) {
@@ -112,9 +170,12 @@ export function envelope(raw) {
 }
 
 export function proposalDigest(body) {
+  // The reviewed digest binds the complete set and, when split into volumes,
+  // the exact per-volume partition and each volume's file measurements.
   return hash({
     release: body.release, channel: body.channel, version: body.version, title: body.title,
     sites: body.sites, files: body.files, expires: body.expires,
+    ...(body.volumes ? { volumes: body.volumes } : {}),
   });
 }
 

@@ -1,5 +1,6 @@
 import { envelope } from '../domain/protocol.mjs';
 import { acceptReceipt } from './receipts.mjs';
+import { LANE_KINDS } from './volumes.mjs';
 import { canonical, list, requireThat, scopeKey, shape } from '../domain/values.mjs';
 
 function groupKey(body) {
@@ -10,7 +11,8 @@ export function acceptDeliveryFile(state, command, received) {
   shape(command, '站点材料包', ['kind', 'items']);
   const input = list(command.items, 1, 120, '站点回执', (item) => {
     const decoded = envelope(item);
-    requireThat(decoded.kind === 'receipt', 'receipt_batch_kind', '站点材料包只收独立站点签名的回执');
+    requireThat(LANE_KINDS.has(decoded.kind), 'receipt_batch_kind',
+      '站点材料包只收站点签名的回执、分卷回执或整套签收');
     return decoded;
   });
   const entries = new Map();
@@ -28,7 +30,7 @@ export function acceptDeliveryFile(state, command, received) {
   for (const item of ordered) {
     const { site, channel, sequence } = item.body;
     const outcome = acceptReceipt(state, item, received);
-    results.push({ site, channel, sequence, status: outcome.status });
+    results.push({ kind: item.kind, site, channel, sequence, status: outcome.status });
     const lane = scopeKey(site, channel);
     releases[lane] ??= { site, channel, through: 0, applied: [] };
     releases[lane].through = outcome.through;
